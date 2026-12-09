@@ -12,7 +12,8 @@ from typing import Any
 
 import openai
 from agents.model.retries import (
-    MODEL_MAX_RETRIES, TRANSIENT_GATEWAY_RETRIES, retry_model_call, transient_gateway_error, without_sdk_retries,
+    MODEL_MAX_RETRIES, TRANSIENT_GATEWAY_RETRIES, note_billing_failure, retry_model_call, transient_gateway_error,
+    without_sdk_retries,
 )
 
 from agents.model.openai_api_adapter import (
@@ -32,6 +33,7 @@ class NativeOpenAIModel:
             try:
                 return await self._generate_once(messages, stage=stage, workspace_root=workspace_root)
             except Exception as exc:
+                note_billing_failure(exc)
                 if attempt == TRANSIENT_GATEWAY_RETRIES or not transient_gateway_error(exc):
                     raise
                 logging.getLogger(__name__).warning(

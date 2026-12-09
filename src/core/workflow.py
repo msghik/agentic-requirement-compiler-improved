@@ -19,6 +19,7 @@ from core.phases import WorkflowPhaseRunner
 from core.database import DatabasePreparation
 from core.shared import SharedPreparation
 from agents.runtime.plain_codegen import SharedNeeded, DatabaseRepairNeeded, ModelTransportExhausted, record_shared_consumers
+from agents.model.retries import billing_failure
 from core.service import configure_runtime
 from arcbench_agent_runtime.gitops import build_commit_message
 from core.config import load_project_env, set_app_type, set_web_port, set_workspace_root
@@ -623,6 +624,10 @@ class ARCWorkflowManager:
                         await self._log("Compiler", str(error), "error", node_id)
                         break
             record_shared_consumers(Path(self.workspace_path), node_id)
+            if not transport_abort and billing_failure():
+                # Account balance/quota exhausted: every further call fails the same
+                # way. Keep this task pending instead of recording a node failure.
+                transport_abort = "Model account billing exhausted: " + billing_failure()
 
             if transport_abort:
                 task["status"] = TASK_PENDING

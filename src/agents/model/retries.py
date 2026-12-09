@@ -28,6 +28,29 @@ def transient_gateway_error(exc: BaseException) -> bool:
             and bool(_TRANSIENT_400.search(str(original))))
 
 
+_BILLING_TEXT = re.compile(r"insufficient_(?:quota|balance)|balance is exhausted|billing", re.IGNORECASE)
+_billing_failure = {"error": ""}
+
+
+def billing_exhausted_error(exc: BaseException) -> bool:
+    """402, or a 429 that reports an exhausted quota/balance: no retry can help."""
+    original = getattr(exc, "original", None) or exc.__cause__ or exc
+    if not isinstance(original, APIStatusError):
+        return False
+    return original.status_code == 402 or (
+        original.status_code == 429 and bool(_BILLING_TEXT.search(str(original))))
+
+
+def note_billing_failure(exc: BaseException) -> None:
+    """Remember an account-level failure so the compiler stops instead of failing every node."""
+    if billing_exhausted_error(exc):
+        _billing_failure["error"] = str(exc)[:1000]
+
+
+def billing_failure() -> str:
+    return _billing_failure["error"]
+
+
 def retryable_model_error(exc: BaseException) -> bool:
     original = getattr(exc, "original", None) or exc.__cause__ or exc
     return isinstance(original, (APIConnectionError, TimeoutError)) or transient_gateway_error(original) or (
