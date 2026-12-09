@@ -2,7 +2,8 @@
 
 **Interaction contracts and transport hardening for the ARC requirement compiler**
 
-Code: modified ARC, branch `worktree-arc-improved` (public link and final commit SHA: *pending, see §7*).
+Code: https://github.com/msghik/agentic-requirement-compiler-improved, branch `arc-improved`
+(evaluated code at commit `d5bec72`; the unmodified baseline is branch `baseline`, commit `efe522b`).
 Base versions: ARC `efe522b` (code-philia/agentic-requirement-compiler), arc-bench-lite `0413e34`.
 Status of this document: interim report, 2026-12-09. Items marked **pending** are blocked on
 API credit or platform access (§7).
@@ -211,5 +212,4 @@ Pending, blocked on API credit or account access:
 
 * repeats and the contracts-only configuration on all apps;
 * prestashop, ctrip and 12306 pairs;
-* both competition submissions;
-* public repository URL and final SHA.
+* both competition submissions.
