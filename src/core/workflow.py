@@ -18,7 +18,7 @@ from core import sessions
 from core.phases import WorkflowPhaseRunner
 from core.database import DatabasePreparation
 from core.shared import SharedPreparation
-from agents.runtime.plain_codegen import SharedNeeded, DatabaseRepairNeeded, record_shared_consumers
+from agents.runtime.plain_codegen import SharedNeeded, DatabaseRepairNeeded, ModelTransportExhausted, record_shared_consumers
 from core.service import configure_runtime
 from arcbench_agent_runtime.gitops import build_commit_message
 from core.config import load_project_env, set_app_type, set_web_port, set_workspace_root
@@ -560,9 +560,15 @@ class ARCWorkflowManager:
             # Resolve only requests raised by this task, with a fixed interruption budget.
             shared_round = 0
             database_round = 0
+            transport_abort = ""
             for _ in range(6):
                 try:
                     task_ok = await self._run_task(task)
+                    break
+                except ModelTransportExhausted as exc:
+                    # The model endpoint is unavailable (outage, quota): further nodes
+                    # would fail the same way. Stop cleanly and keep this task resumable.
+                    transport_abort = str(exc)
                     break
                 except DatabaseRepairNeeded as exc:
                     if database_round >= 2:
@@ -611,6 +617,18 @@ class ARCWorkflowManager:
                         await self._log("Compiler", str(error), "error", node_id)
                         break
             record_shared_consumers(Path(self.workspace_path), node_id)
+
+            if transport_abort:
+                task["status"] = TASK_PENDING
+                self._save_processing_queue(queue_state)
+                await self._log(
+                    "Compiler",
+                    f"Model transport unavailable during {phase} for node {node_id}; stopping with the queue "
+                    f"saved. Re-run with --resume to continue from this task. {transport_abort[:600]}",
+                    "error", node_id,
+                )
+                return {**self._build_compile_result(queue_state), "ok": False,
+                        "failed_stage": "MODEL_TRANSPORT", "error": transport_abort[:2000]}
 
             if task_ok:
                 task["status"] = TASK_COMPLETED
