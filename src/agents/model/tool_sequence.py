@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from copy import deepcopy
 from typing import Any
 
@@ -116,10 +117,32 @@ def tool_return_examples(contract: dict[str, Any]) -> dict[str, list[dict[str, A
     return examples
 
 
+_FENCE = re.compile(r"^```(?:json)?\s*\n(.*)\n```$", re.S)
+
+
+def _strip_reasoning_wrapper(text: str) -> str:
+    """Drop leaked chain-of-thought (`...</think>`) and one Markdown fence.
+
+    Some reasoning models occasionally emit their thinking before the answer;
+    the tool calls that follow are untouched, so this saves a protocol repair.
+    """
+    if not isinstance(text, str):
+        return text
+    stripped = text.rsplit("</think>", 1)[-1].strip()
+    fence = _FENCE.match(stripped)
+    return fence.group(1).strip() if fence else stripped
+
+
 def parse_tool_sequence(text: str, schema: dict[str, Any]) -> dict[str, Any]:
     """Reject prose/wrappers and unknown parameters before internal validation."""
     try:
-        sequence = json.loads(text)
+        try:
+            sequence = json.loads(text)
+        except json.JSONDecodeError:
+            cleaned = _strip_reasoning_wrapper(text)
+            if cleaned == text:
+                raise
+            sequence = json.loads(cleaned)
     except json.JSONDecodeError as exc:
         start, end = max(0, exc.pos - 120), min(len(text), exc.pos + 120)
         snippet = json.dumps(text[start:end], ensure_ascii=False)
