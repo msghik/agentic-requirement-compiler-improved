@@ -83,6 +83,11 @@ def main() -> int:
     args = ap.parse_args()
 
     ws = Path(args.workspace).resolve()
+    if any(part.startswith(".") for part in ws.parts):
+        # Express res.sendFile 404s on dotted path segments, so every SPA route
+        # would look broken; refuse instead of reporting a misleading score.
+        print(f"refusing to evaluate {ws}: path contains a dot-directory", file=sys.stderr)
+        return 2
     out = Path(str(ws) + f".{args.tag}")
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
