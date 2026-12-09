@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
-from openai import OpenAI
+from openai import AsyncOpenAI
 from agents.model.retries import MODEL_MAX_RETRIES
 from jsonschema import ValidationError, validate
 
@@ -291,7 +291,7 @@ async def _request_visual_analysis(full_path: Path, workspace_root: str | None =
     reference_id = "VISUAL." + hashlib.sha256(image_bytes).hexdigest()[:16]
     base64_image = base64.b64encode(image_bytes).decode("utf-8")
     data_url = f"data:{mime_type};base64,{base64_image}"
-    client = OpenAI(api_key=visual_api_key, base_url=visual_base_url, max_retries=MODEL_MAX_RETRIES)
+    client = AsyncOpenAI(api_key=visual_api_key, base_url=visual_base_url, max_retries=MODEL_MAX_RETRIES)
     messages = [
             {
                 "role": "system",
@@ -314,8 +314,7 @@ async def _request_visual_analysis(full_path: Path, workspace_root: str | None =
     max_tokens = max(1024, int(os.environ.get("ARC_VISUAL_MAX_TOKENS", "16000") or 16000))
     try:
         for attempt in range(3):
-            response = await asyncio.to_thread(
-                client.chat.completions.create,
+            response = await client.chat.completions.create(
                 model=_normalize_openai_model_name(os.environ.get("VISUAL_MODEL") or os.environ.get("MODEL", "")),
                 messages=messages,
                 max_tokens=max_tokens,
@@ -343,7 +342,7 @@ async def _request_visual_analysis(full_path: Path, workspace_root: str | None =
                      f"Use reference_id {reference_id} and the exact supplied schema."},
                 ])
     finally:
-        await asyncio.to_thread(client.close)
+        await client.close()
 
 
 def _resolve_visual_api_key() -> str:

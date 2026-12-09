@@ -440,13 +440,19 @@ class ARCWorkflowManager:
             requirement_tree=requirement_tree,
             log_cb=self._log,
         ))
+        database_state: dict[str, Any] = {}
         try:
             database_state = await self.database_preparation.prepare(
                 requirement_tree, self._requirement_tree_revision(requirement_tree), self.runtime,
             )
         finally:
+            if database_state.get("status") != TASK_COMPLETED:
+                # Compilation stops here; do not wait for slow multimodal retries.
+                visual_prefetch.cancel()
             try:
                 await visual_prefetch
+            except asyncio.CancelledError:
+                pass
             except Exception as exc:  # node DESIGN still analyses on demand
                 await self._log("System", f"Visual prefetch failed: {exc}", "warning")
         queue_state["database"] = {
