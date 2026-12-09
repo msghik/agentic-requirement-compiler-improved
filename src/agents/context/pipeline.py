@@ -178,7 +178,10 @@ class ContextPipeline:
                 if isinstance(item, dict) and str(item.get("name", "")).strip()
             ],
             "visual_rule": (
-                "Use visual reference for layout and style only; do not copy screenshot business data."
+                "Use visual reference for layout and style only; do not copy screenshot business data. "
+                "Control roles, accessible names and containment come from the requirement text and its "
+                "interactions, never from how a screenshot draws a control: an action the requirement tells "
+                "users to use/click/choose stays an activatable button/link even when drawn as an input."
                 if visual_reference
                 else "No visual-reference-specific acceptance rule."
             ),

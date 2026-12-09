@@ -381,6 +381,13 @@ class ARCWorkflowManager:
             await self._log("Compiler", "Requirement root node id is missing.", "error")
             return {"ok": False, "failed_nodes": []}
 
+        # Prose-only requirement packages carry no explicit role/name contracts; derive
+        # them once (cached per revision) so every stage shares the same semantics.
+        from core.interaction_contracts import attach_interaction_contracts
+        await attach_interaction_contracts(
+            requirement_tree, workspace_path=self.workspace_path,
+            revision=self._requirement_tree_revision(requirement_tree), log_cb=self._log,
+        )
         previous_requirements = self.runtime.traceability.list_requirements() if sync_requirements else []
         sync_plan = self._plan_requirement_sync(previous_requirements, requirement_tree) if sync_requirements else None
         self.runtime.traceability.store_requirement_tree(requirement_tree)
