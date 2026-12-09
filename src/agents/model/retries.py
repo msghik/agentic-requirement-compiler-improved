@@ -16,7 +16,8 @@ Result = TypeVar("Result")
 # disconnects) in a 400 that the SDK treats as a permanent client error.
 _TRANSIENT_400 = re.compile(
     r"stream error|PROTOCOL_ERROR|INTERNAL_ERROR|REFUSED_STREAM|connection (?:reset|closed|aborted)"
-    r"|upstream (?:connect|disconnect|error|request timeout)|unexpected EOF|server disconnected",
+    r"|upstream (?:connect|disconnect|error|request timeout)|unexpected EOF|server disconnected"
+    r"|(?:read|dial|write) tcp |i/o timeout|: EOF\b",
     re.IGNORECASE)
 TRANSIENT_GATEWAY_RETRIES = 5
 
