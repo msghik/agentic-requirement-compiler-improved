@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import os
 import shutil
 import hashlib
@@ -423,9 +424,24 @@ class ARCWorkflowManager:
         # Persist the node queue first so a failed global stage is resumable without
         # losing retry/interactive operations. No node may run until this gate passes.
         self._save_processing_queue(queue_state)
-        database_state = await self.database_preparation.prepare(
-            requirement_tree, self._requirement_tree_revision(requirement_tree), self.runtime,
-        )
+        # Multimodal analysis is slow and independent of the database stage: run all
+        # distinct reference images concurrently while the schema is prepared.
+        from core.visual_analysis import prefetch_visual_references
+        visual_prefetch = asyncio.ensure_future(prefetch_visual_references(
+            workspace_path=self.workspace_path,
+            requirements_dir=str(Path(self.requirement_path).parent),
+            requirement_tree=requirement_tree,
+            log_cb=self._log,
+        ))
+        try:
+            database_state = await self.database_preparation.prepare(
+                requirement_tree, self._requirement_tree_revision(requirement_tree), self.runtime,
+            )
+        finally:
+            try:
+                await visual_prefetch
+            except Exception as exc:  # node DESIGN still analyses on demand
+                await self._log("System", f"Visual prefetch failed: {exc}", "warning")
         queue_state["database"] = {
             key: database_state.get(key) for key in ("status", "requirements_revision", "error")
         }

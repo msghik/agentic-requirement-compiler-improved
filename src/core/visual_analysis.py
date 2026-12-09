@@ -151,6 +151,70 @@ async def analyze_and_attach_visual_references(
     return requirement_data
 
 
+async def prefetch_visual_references(
+    *,
+    workspace_path: str,
+    requirements_dir: str,
+    requirement_tree: dict[str, Any],
+    log_cb: LogCallback | None = None,
+) -> int:
+    """Analyse every distinct reference image of the tree concurrently.
+
+    Results go into the same cache that per-node analysis reads, so node DESIGN
+    no longer waits serially for slow multimodal calls. Failures are logged and
+    left to the original on-demand path. Returns the number of new analyses.
+    """
+    paths: dict[str, Path] = {}
+
+    def walk(node: dict[str, Any]) -> None:
+        for item in _collect_visual_candidates(node):
+            image_path = str(item.get("image_path") or "").strip()
+            if image_path and not item.get("analysis"):
+                full_path = _resolve_image_path(image_path, workspace_path, requirements_dir)
+                if full_path.is_file():
+                    paths.setdefault(str(full_path), full_path)
+        for child in node.get("children") or []:
+            if isinstance(child, dict):
+                walk(child)
+
+    walk(requirement_tree)
+    cache = _load_visual_cache(workspace_path)
+    pending = []
+    for full_path in paths.values():
+        entry = cache.get(_build_visual_cache_key(full_path))
+        if not (isinstance(entry, dict) and entry.get("prompt_version") == VISUAL_ANALYSIS_PROMPT_VERSION):
+            pending.append(full_path)
+    if not pending:
+        return 0
+    limit = max(1, int(os.environ.get("ARC_VISUAL_CONCURRENCY", "4") or 4))
+    semaphore = asyncio.Semaphore(limit)
+    await _log(log_cb, "System", f"Prefetching {len(pending)} visual reference(s) with concurrency {limit}.", None, None)
+
+    async def analyse(full_path: Path) -> tuple[Path, dict[str, Any] | None]:
+        async with semaphore:
+            try:
+                return full_path, await _request_visual_analysis(full_path, workspace_path)
+            except Exception as exc:  # on-demand analysis retries later
+                await _log(log_cb, "System", f"Visual prefetch failed for {full_path.name}: {exc}", "warning", None)
+                return full_path, None
+
+    results = await asyncio.gather(*(analyse(path) for path in pending))
+    cache = _load_visual_cache(workspace_path)
+    stored = 0
+    for full_path, analysis in results:
+        if analysis is None:
+            continue
+        cache[_build_visual_cache_key(full_path)] = {
+            "image_path": full_path.name, "full_path": str(full_path),
+            "prompt_version": VISUAL_ANALYSIS_PROMPT_VERSION, "analysis": analysis,
+        }
+        stored += 1
+    if stored:
+        _save_visual_cache(workspace_path, cache)
+    await _log(log_cb, "System", f"Visual prefetch stored {stored}/{len(pending)} analyses.", None, None)
+    return stored
+
+
 def _collect_visual_candidates(requirement_data: dict[str, Any]) -> list[dict[str, Any]]:
     seen: set[str] = set()
     candidates: list[dict[str, Any]] = []
@@ -244,18 +308,29 @@ async def _request_visual_analysis(full_path: Path, workspace_root: str | None =
                 ],
             },
         ]
+    # Reasoning models can spend the gateway's default output cap on thinking and
+    # return no content (finish_reason=length). Use an explicit budget and grow it
+    # once on truncation instead of failing the reference.
+    max_tokens = max(1024, int(os.environ.get("ARC_VISUAL_MAX_TOKENS", "16000") or 16000))
     try:
         for attempt in range(3):
             response = await asyncio.to_thread(
                 client.chat.completions.create,
                 model=_normalize_openai_model_name(os.environ.get("VISUAL_MODEL") or os.environ.get("MODEL", "")),
                 messages=messages,
+                max_tokens=max_tokens,
                 response_format={"type": "json_schema", "json_schema": {
                     "name": "visual_analysis", "strict": True, "schema": VISUAL_ANALYSIS_SCHEMA,
                 }},
             )
             from agents.model.usage import record_model_usage
             record_model_usage(response, stage="VISUAL_ANALYSIS", workspace_root=workspace_root)
+            choice = response.choices[0] if getattr(response, "choices", None) else None
+            if choice is not None and choice.finish_reason == "length" and not (choice.message.content or "").strip():
+                if attempt == 2:
+                    raise RuntimeError("Visual analysis truncated before producing content")
+                max_tokens *= 2
+                continue
             text = _extract_visual_chat_completion_text(response)
             try:
                 return validate_visual_analysis(text, reference_id)
