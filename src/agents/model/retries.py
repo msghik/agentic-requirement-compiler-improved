@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from typing import Any, Awaitable, Callable, TypeVar
 
 from openai import APIConnectionError, APIStatusError
@@ -11,9 +12,24 @@ MODEL_MAX_RETRIES = 10
 Result = TypeVar("Result")
 
 
+# Gateways sometimes wrap transport failures (HTTP/2 stream resets, upstream
+# disconnects) in a 400 that the SDK treats as a permanent client error.
+_TRANSIENT_400 = re.compile(
+    r"stream error|PROTOCOL_ERROR|INTERNAL_ERROR|REFUSED_STREAM|connection (?:reset|closed|aborted)"
+    r"|upstream (?:connect|disconnect|error|request timeout)|unexpected EOF|server disconnected",
+    re.IGNORECASE)
+TRANSIENT_GATEWAY_RETRIES = 5
+
+
+def transient_gateway_error(exc: BaseException) -> bool:
+    original = getattr(exc, "original", None) or exc.__cause__ or exc
+    return (isinstance(original, APIStatusError) and original.status_code == 400
+            and bool(_TRANSIENT_400.search(str(original))))
+
+
 def retryable_model_error(exc: BaseException) -> bool:
     original = getattr(exc, "original", None) or exc.__cause__ or exc
-    return isinstance(original, (APIConnectionError, TimeoutError)) or (
+    return isinstance(original, (APIConnectionError, TimeoutError)) or transient_gateway_error(original) or (
         isinstance(original, APIStatusError)
         and (original.status_code in {408, 409, 429} or original.status_code >= 500))
 

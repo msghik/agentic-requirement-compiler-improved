@@ -1,7 +1,9 @@
 """Model requests using the native OpenAI SDK."""
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import os
 import re
 from datetime import datetime, timezone
@@ -9,7 +11,9 @@ from pathlib import Path
 from typing import Any
 
 import openai
-from agents.model.retries import MODEL_MAX_RETRIES, retry_model_call, without_sdk_retries
+from agents.model.retries import (
+    MODEL_MAX_RETRIES, TRANSIENT_GATEWAY_RETRIES, retry_model_call, transient_gateway_error, without_sdk_retries,
+)
 
 from agents.model.openai_api_adapter import (
     normalize_model_api_exception, resolve_openai_adapter_config,
@@ -22,6 +26,21 @@ class NativeOpenAIModel:
 
     async def generate(self, messages: list[dict[str, Any]], *, stage: str = "MODEL",
                        workspace_root: str | Path | None = None) -> str:
+        # The SDK retries 408/409/429/5xx itself; add retries only for gateway
+        # transport failures that arrive disguised as 400s.
+        for attempt in range(TRANSIENT_GATEWAY_RETRIES + 1):
+            try:
+                return await self._generate_once(messages, stage=stage, workspace_root=workspace_root)
+            except Exception as exc:
+                if attempt == TRANSIENT_GATEWAY_RETRIES or not transient_gateway_error(exc):
+                    raise
+                logging.getLogger(__name__).warning(
+                    "Transient gateway error; retry %s/%s: %s", attempt + 1, TRANSIENT_GATEWAY_RETRIES, exc)
+                await asyncio.sleep(min(2 * 2 ** attempt, 30))
+        raise AssertionError("Unreachable")
+
+    async def _generate_once(self, messages: list[dict[str, Any]], *, stage: str,
+                             workspace_root: str | Path | None) -> str:
         config = self.config
         kwargs: dict[str, Any] = {"max_retries": MODEL_MAX_RETRIES}
         if config.api_key:
