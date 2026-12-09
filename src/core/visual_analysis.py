@@ -71,6 +71,11 @@ def validate_visual_analysis(payload: Any, reference_id: str | None = None) -> d
     return payload
 
 
+def visual_analysis_enabled() -> bool:
+    """ARC_VISUAL_ANALYSIS=0 disables screenshot analysis (ablation / cost control)."""
+    return os.environ.get("ARC_VISUAL_ANALYSIS", "1").strip().lower() not in {"0", "false", "no", "off"}
+
+
 async def analyze_and_attach_visual_references(
     *,
     workspace_path: str,
@@ -83,6 +88,8 @@ async def analyze_and_attach_visual_references(
         await _log(log_cb, "System", "Invalid requirement data for visual analysis.", "error", None)
         return requirement_data
 
+    if not visual_analysis_enabled():
+        return requirement_data
     candidates = _collect_visual_candidates(requirement_data)
     if not candidates:
         await _log(log_cb, "System", "No image found in the description or visual_reference.", "info", req_id)
@@ -164,6 +171,8 @@ async def prefetch_visual_references(
     no longer waits serially for slow multimodal calls. Failures are logged and
     left to the original on-demand path. Returns the number of new analyses.
     """
+    if not visual_analysis_enabled():
+        return 0
     paths: dict[str, Path] = {}
 
     def walk(node: dict[str, Any]) -> None:
