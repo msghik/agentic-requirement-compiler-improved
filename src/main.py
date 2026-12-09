@@ -59,6 +59,30 @@ def _ensure_dotenv_loaded() -> None:
     default_env = os.path.join(repo_root, ".env")
     if os.path.isfile(default_env):
         load_dotenv(default_env, override=False)
+    _apply_submission_config()
+
+
+# Model settings an uploaded bundle may pin. Endpoint and credentials are never
+# read from this file: the platform injects OPENAI_BASE_URL/OPENAI_API_KEY.
+_SUBMISSION_KEYS = {"MODEL", "VISUAL_MODEL", "ARC_OPENAI_API_MODE", "ARC_VISUAL_MAX_TOKENS",
+                    "ARC_VISUAL_CONCURRENCY", "ARC_DERIVE_INTERACTIONS", "ARC_AGENT_MAX_STEPS"}
+
+
+def _apply_submission_config() -> None:
+    """Pin model names for platform runs (arc-bench.com treats MODEL as an optional hint)."""
+    import json
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "submission_config.json")
+    if not os.path.isfile(path):
+        return
+    with open(path, encoding="utf-8") as stream:
+        config = json.load(stream)
+    for key, value in (config.get("env") or {}).items():
+        if key in _SUBMISSION_KEYS and str(value).strip():
+            os.environ[key] = str(value).strip()
+    if not os.environ.get("VISUAL_BASE_URL") and os.environ.get("OPENAI_BASE_URL"):
+        os.environ["VISUAL_BASE_URL"] = os.environ["OPENAI_BASE_URL"]
+    if not os.environ.get("VISUAL_API_KEY") and os.environ.get("OPENAI_API_KEY"):
+        os.environ["VISUAL_API_KEY"] = os.environ["OPENAI_API_KEY"]
 
 
 def _locate_requirement_file(input_path: str) -> tuple[str, str, str]:
