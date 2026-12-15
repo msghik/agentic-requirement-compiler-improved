@@ -38,6 +38,18 @@ def wait_port(port: int, timeout: float) -> bool:
     return False
 
 
+def usable_port(port: int) -> int:
+    """Return port, or the next one that can be bound (requested ports may be taken by other processes)."""
+    for candidate in range(port, port + 50):
+        with socket.socket(socket.AF_INET6) as s:
+            try:
+                s.bind(("::", candidate))
+                return candidate
+            except OSError:
+                continue
+    raise SystemExit(f"no free port in {port}-{port + 49}")
+
+
 def run(cmd: list[str], cwd: Path, env: dict, log, timeout: int = 900) -> int:
     log.write(f"\n$ {' '.join(cmd)}  (cwd={cwd})\n")
     log.flush()
@@ -112,6 +124,9 @@ def main() -> int:
         scripts = json.loads((be / "package.json").read_text()).get("scripts", {})
         if "db:seed" in scripts:
             summary["seed_exit"] = run(["npm", "run", "db:seed"], be, senv, log, timeout=300)
+        port = usable_port(port)
+        senv["PORT"] = str(port)
+        summary["port"] = port
         slog = (out / "server.log").open("w")
         server = subprocess.Popen(["npm", "start"], cwd=be, env=senv, stdout=slog,
                                   stderr=subprocess.STDOUT, start_new_session=True)
