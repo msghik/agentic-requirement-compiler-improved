@@ -3,10 +3,24 @@
 **Interaction contracts and transport hardening for the ARC requirement compiler**
 
 Code: https://github.com/msghik/agentic-requirement-compiler-improved, branch `arc-improved`
-(evaluated code at commit `d5bec72`; the unmodified baseline is branch `baseline`, commit `efe522b`).
+(commits per run are in §4; the unmodified baseline is branch `baseline`, commit `efe522b`).
 Base versions: ARC `efe522b` (code-philia/agentic-requirement-compiler), arc-bench-lite `0413e34`.
-Status of this document: interim report, 2026-12-09. Items marked **pending** are blocked on
-API credit or platform access (§7).
+Status of this document: 2026-12-15. Local experiments are complete except `12306`; online competition scores
+are **pending** (§5).
+
+## Summary
+
+Same model, same test settings, four apps with a direct comparison (106 hidden tests):
+
+| | Original ARC | Interaction contracts |
+|---|---|---|
+| Hidden tests passed (sum of per-app means) | 28.7 / 106 (27 %) | **50 / 106 (47 %)** |
+| Model cost, one run per app | $18.75 | $19.55 (+4 %) |
+| Wall time, one run per app | 16.6 h | 14.7 h |
+
+More than half of the gain (13 of 21 tests) comes from one app, `prestashop`. On `keep`, the only app with
+repeats, the gain is small (10.7 to 12 of 14); the clearer effect there is lower variance. Apart from `keep`,
+each figure is one run per variant.
 
 ## 1. Problem and hypothesis
 
@@ -15,7 +29,7 @@ interfaces, generates its **own** tests, and iterates TDD until they pass. arc-b
 scores the result with **hidden** Playwright scenarios that locate controls by ARIA role,
 accessible name and containment, e.g. *the `Undo` button inside the `Note deleted` status*.
 
-Baseline observation (`keep`, pilot and two repeats): every node passed ARC's own tests, yet
+First observation (`keep`, pilot and first two baseline runs): almost every node passed ARC's own tests, yet
 4–5 of 14 hidden tests failed. Tracing each failure (Playwright error context, page snapshot,
 trace, generated source) showed one recurring cause: the app implemented the behaviour but not
 the **interaction surface** the requirement text describes.
@@ -47,61 +61,65 @@ needs no knowledge of the hidden tests: the extractor sees only the requirement 
 | 6 | Retry gateway transport failures disguised as HTTP 400 (HTTP/2 `PROTOCOL_ERROR`; proxied `read tcp … connection reset by peer`). The OpenAI SDK never retries 400s | `agents/model/retries.py`, `agents/model/native_openai.py` | stability |
 | 7 | Accept tool-call JSON preceded by leaked reasoning (`…</think>`) or a single code fence, instead of spending a protocol-repair round. Prose-only replies are still rejected | `agents/model/tool_sequence.py` | cost, stability |
 | 8 | Billing stop: on HTTP 402 or 429 `insufficient_quota`/`balance`, stop after the current task with the queue resumable, rather than failing every remaining node | `agents/model/retries.py`, `core/workflow.py` | stability |
-| 9 | Platform packaging: `submission_config.json` pins model names, because the platform injects only base URL and key | `main.py`, `experiments/build_bundle.sh` | generalisation |
+| 9 | **Contracts v2** (after the main comparison, §4.5): pages and screens are not containers; a relative description ("two days from today") is not an accessible name. Enforced in the prompt and in the sanitiser | `core/interaction_contracts.py` | pass rate |
+| 10 | Platform packaging: `submission_config.json` pins model names, because the platform injects only base URL and key | `main.py`, `experiments/build_bundle.sh` | generalisation |
 
-Changes 6–8 were found during the evaluation itself (§4.4) and landed after the main improved
-runs. Each run's commit is recorded in `<run>.meta.json`.
+Changes 6–8 were found during the evaluation itself (§4.4) and landed after the first improved runs. Each run's commit is recorded in `<run>.meta.json`.
 
 ## 3. Experimental setup
 
-* **Benchmark:** arc-bench-lite `0413e34`. Valid results exist for `keep` (14 hidden tests),
-  `bookstack` (19) and `stackoverflow` (26). Pending: `prestashop` (28), `ctrip` (45), `12306` (47).
+* **Benchmark:** arc-bench-lite `0413e34`: `keep` (14 hidden tests), `bookstack` (19), `stackoverflow` (26),
+  `prestashop` (28), `ctrip` (45). `12306` (47) was not completed: a pair would cost about $22, which the
+  remaining credit did not allow.
 * **Evaluation (`eval_app.py`):** fresh SQLite database; frontend built; backend serves on one port.
   Playwright uses the official settings (1 worker, 10 s test/expect, 15 s action, 30 s navigation).
-  Two evaluations of the same app gave identical results (`stackoverflow` baseline: 5/26 both times).
-* **Model (fixed for both variants):** `deepseek-v4-pro` via the arc-bench gateway
-  (`chat_completions`). Vision is `kimi-k3`; only the improved variant calls it (change 1). ARC
-  defaults otherwise: 12 agent steps, 4 TDD rounds, 3 protocol repairs.
+  Re-scoring the same app gave the same score each time (`stackoverflow` baseline 5/26; `prestashop` baseline
+  2/28 and contracts 15/28, the latter two re-scored on a nearly idle machine).
+* **Model (fixed):** `deepseek-v4-pro` via the arc-bench gateway (`chat_completions`), ARC defaults:
+  12 agent steps, 4 TDD rounds, 3 protocol repairs.
 * **Variants:**
     * **baseline** = upstream `efe522b`;
-    * **improved** = changes 1–5 (`907c810`; later runs include 6–8);
-    * **contracts-only** = improved with `ARC_VISUAL_ANALYSIS=0`.
-* **Execution:** baseline and improved ran as concurrent pairs on the same 8-core machine (6–8 runs
-  in parallel), so gateway incidents hit both variants.
+    * **contracts** = all changes with `ARC_VISUAL_ANALYSIS=0` (main configuration). It uses no vision model;
+    * **contracts + screenshots** = the same with `kimi-k3` screenshot analysis (first batch, `907c810`).
+* **Execution:** one 8-core machine. 2026-12-09: 6–8 runs in parallel. 2026-12-15: at most 5 in parallel,
+  started by `run_queue.py` only in DeepSeek's off-peak hours. `prestashop` and `ctrip` ran as concurrent pairs.
 
 ## 4. Results
 
 ### 4.1 Pass rate (hidden tests)
 
-| App | Baseline | Improved | Contracts-only |
+| App | Baseline | Contracts | Contracts + screenshots |
 |---|---|---|---|
-| keep (14) | 10, 9 (pilot¹ 9) | **13, 13** | 12² |
-| bookstack (19) | 3 | **10** | — |
-| stackoverflow (26) | 5 | **7** | — |
-| prestashop / ctrip / 12306 | pending | pending | — |
+| keep (14) | 10, 9, 13 (mean 10.7) | 12, 12, 12 (mean 12)¹ | 13, 13 |
+| bookstack (19) | 3 | 5 (v2²: 7) | 10 |
+| prestashop (28) | 2 | **15** | not run |
+| ctrip (45) | 13 | **18** | not run |
+| stackoverflow (26) | 5 | not run | 7 |
 
-¹ The pilot stopped at 6/7 nodes (quota). ² Only 6/7 nodes were built (billing stop, §4.4).
+¹ The first of these built only 6 of 7 nodes (billing stop, §4.4). A baseline pilot that also stopped at 6 of 7
+nodes scored 9 and is not in the mean. ² Re-run after fixing the extractor (§4.5); not used in the summary.
 
-Per-test comparison (`compare_tests.py`):
+**What changed, per app** (`compare_tests.py`):
 
-* **keep.** The three `REQ-2.4` delete/undo tests fail in every baseline run and pass in every
-  improved run. The contract places `Undo` and `Dismiss notification` *within* the `Note deleted`
-  status. `REQ-2.5 Keep a deleted note in Trash after reload` shows the same pattern. Both
-  variants always fail `REQ-4.1 Choose a suggested label filter` (§6).
-* **bookstack.** Improved passes 8 tests the baseline fails: remember-me login, return from
-  shelves, item identity, cancel flows, open from global list. The baseline passes one test the
-  improved run fails (`Save a new book`). 8 tests fail in both: page/chapter editing and
-  dashboard regions. The baseline also exhausted TDD on 3 nodes (seeded admin login returned 401);
-  the improved run exhausted none.
-* **stackoverflow.** The shared sign-in helper requires (a) the registered email as a banner action
-  and (b) a `Question feed` in a `main` with a single `h1` such as *Home* or *Questions*. Improved
-  satisfies (a): its contract derived `button "{registered email}" within banner` from the
-  requirement text, which adds `Reject wrong password` and `Reject duplicate email`. Neither variant
-  renders (b), which the requirement text never states, so 19 tests stay masked for both.
+* **keep.** The gain is mostly in the delete, undo and Trash tests (`REQ-2.4`, `REQ-2.5`). The baseline gets them
+  right in some runs (all of them in its third run, which scored 13) and wrong in others; with contracts they
+  passed in all five runs. Contracts-only always fails `Collapse and expand the sidebar`, which the baseline passes.
+  In the run inspected, the collapsed labels are hidden with a screen-reader-only style and so still count as visible.
+* **prestashop.** 16 of the baseline's 26 failures stop at one shared step: *Products* should open the *Men*
+  listing, and its page has no *Men* heading. The contracts run has it, which unlocks the tests behind it. The
+  +13 therefore reflects a few root causes, not 13 independent improvements.
+* **ctrip.** +9 tests and −4. Contracts gain the login and city-selection tests; the baseline is better on
+  disabled calendar dates and logout. Most booking and order tests fail in both: the baseline cannot operate the *Origin* field, and
+  the contracts run mislabels calendar days (§4.5).
+* **bookstack.** Contracts fix returning from shelves and the two cancel flows, and lose `Save a new book`. Adding
+  screenshots reached 10.
+* **stackoverflow.** The shared sign-in step needs (a) the registered email as a banner action and (b) a page with
+  one `h1`. The contract supplies (a), which adds two tests. The text never states (b), so 19 tests stay
+  blocked for both variants.
 
 ### 4.2 Cost
 
-**Prices** (USD per 1M tokens), fetched 2026-12-09:
+**Prices** (USD per 1M tokens), fetched 2026-12-09. Tokens are provider-reported; nothing is estimated:
 
 | Model | Input (cache miss) | Cached input | Output | Source |
 |---|---|---|---|---|
@@ -113,103 +131,127 @@ is `(input − cached)·p_in + cached·p_cached + output·p_out`, with the DeepS
 rate chosen from the call's UTC timestamp. Kimi cache-write charges are not modelled. Raw usage is
 kept per run in `.arc/model_usage.jsonl`.
 
-| Run | Calls | Input | Cached | Output | Cost | of which vision | of which contracts |
-|---|---|---|---|---|---|---|---|
-| keep baseline r1 | 53 | 1.21M | 0.20M | 0.44M | $1.66 | 0 | 0 |
-| keep baseline r2 | 52 | 1.00M | 0.17M | 0.34M | $1.23 | 0 | 0 |
-| keep improved r1 | 65 | 1.30M | 0.17M | 0.51M | $2.48 | $0.70 | $0.14 |
-| keep improved r2 | 62 | 1.11M | 0.15M | 0.44M | $1.79 | $0.32 | $0.07 |
-| keep contracts-only² | 48 | 0.91M | 0.14M | 0.37M | $1.24 | 0 | incl. |
-| bookstack baseline | 141 | 4.14M | 0.48M | 0.96M | $4.44 | 0 | 0 |
-| bookstack improved | 135 | 3.87M | 0.39M | 0.85M | $5.49 | $1.52 | $0.29 |
-| stackoverflow baseline | 131 | 4.84M | 0.47M | 0.94M | $4.85 | 0 | 0 |
-| stackoverflow improved | 147 | 5.53M | 0.43M | 1.18M | $7.15 | $1.42 | $0.29 |
+| Run | Calls | Input | Cached | Output | Cost |
+|---|---|---|---|---|---|
+| keep baseline r1 / r2 / r4 | 53 / 52 / 43 | 1.21 / 1.00 / 0.96M | 0.20 / 0.17 / 0.13M | 0.44 / 0.34 / 0.42M | $1.66 / 1.23 / 1.38 |
+| keep contracts r1 / r2 / r3 | 48 / 54 / 50 | 0.91 / 1.21 / 0.99M | 0.14 / 0.15 / 0.16M | 0.37 / 0.48 / 0.48M | $1.24 / 1.65 / 1.49 |
+| keep + screenshots r1 / r2 | 65 / 62 | 1.30 / 1.11M | 0.17 / 0.15M | 0.51 / 0.44M | $2.48 / 1.79 |
+| bookstack baseline | 141 | 4.14M | 0.48M | 0.96M | $4.44 |
+| bookstack contracts | 120 | 3.47M | 0.39M | 1.04M | $4.09 |
+| bookstack contracts v2 | 121 | 3.13M | 0.40M | 0.90M | $3.59 |
+| bookstack + screenshots | 135 | 3.87M | 0.39M | 0.85M | $5.49 |
+| prestashop baseline | 114 | 4.60M | 0.37M | 0.89M | $4.55 |
+| prestashop contracts | 141 | 5.80M | 0.48M | 1.16M | $5.81 |
+| ctrip baseline | 214 | 9.31M | 0.72M | 1.34M | $8.34 |
+| ctrip contracts | 189 | 8.98M | 0.63M | 1.35M | $8.19 |
+| stackoverflow baseline | 131 | 4.84M | 0.47M | 0.94M | $4.85 |
+| stackoverflow + screenshots | 147 | 5.53M | 0.43M | 1.18M | $7.15 |
 
-* **keep:** mean $1.45 (baseline) vs $2.14 (improved), **+47 %**.
-* **bookstack:** +24 %. **stackoverflow:** +47 %.
-* **Where the extra cost comes from:** almost all of it is kimi-k3 screenshot analysis, at 18–28 %
-  of improved cost. Contracts cost 4–6 %. Excluding vision, improved DeepSeek spend is within the
-  baseline's run-to-run range on keep, and lower on bookstack ($3.97 vs $4.44).
-* **Cost per hidden test passed:**
+| Cost change vs baseline | Contracts | Contracts + screenshots |
+|---|---|---|
+| keep (means) | +3 % | +50 % |
+| bookstack | −8 % | +24 % |
+| prestashop | +28 % | – |
+| ctrip | −2 % | – |
+| stackoverflow | – | +47 % |
 
-  | App | Baseline | Improved |
-  |---|---|---|
-  | keep | $0.153 | $0.165 |
-  | bookstack | $1.48 | $0.55 |
-  | stackoverflow | $0.97 | $1.02 |
-
-  Contracts-only on keep: $0.103.
+* **Contracts are cheap.** Extraction itself costs $0.06–0.22 per run, 3–6 % of the total.
+* **Screenshots are not.** kimi-k3 adds $0.32–1.52 per run (18–28 % of that variant's cost).
+* **Peak pricing.** Some 2026-12-09 runs paid partly peak rates. At off-peak rates throughout, the largest
+  change is $0.23 (stackoverflow + screenshots: $6.92), so the comparisons hold.
+* **Cost per hidden test passed** (baseline → contracts): keep $0.13 → $0.12, bookstack $1.48 → $0.82,
+  prestashop $2.28 → $0.39, ctrip $0.64 → $0.46.
+* **Total spend:** about $48.50 up to 2026-12-09, including excluded runs, and about $40 on 2026-12-15.
 
 ### 4.3 Time
 
-| App | Baseline | Improved |
-|---|---|---|
-| keep | 9820 s, 6701 s | 9675 s, 7515 s |
-| bookstack | 21476 s | 16736 s |
-| stackoverflow | 20238 s | 22580 s |
+| App | Baseline | Contracts | Contracts + screenshots |
+|---|---|---|---|
+| keep | 9820, 6701, 5396 s | 7329, 6193, 6097 s | 9675, 7515 s |
+| bookstack | 21476 s | 13504 s (v2: 11326 s) | 16736 s |
+| prestashop | 11970 s | 15117 s | – |
+| ctrip | 18956 s | 17693 s | – |
+| stackoverflow | 20238 s | – | 22580 s |
 
-Wall times are dominated by model latency and machine sharing (6–8 parallel runs), so differences
-within ±20 % are noise. Visual prefetch overlaps screenshot analysis with DB preparation, so the
-up-front vision calls add little wall time. On bookstack the improved run finished 22 % faster
-because no node exhausted TDD.
+Elapsed time is wall time of `arc compile`. Only `prestashop` and `ctrip` ran side by side under the same load.
+`bookstack` contracts ran on a quieter day than its baseline, so its speed-up is not evidence for the method.
+The `keep` baseline alone varies by a factor of 1.8, so we claim no time improvement.
 
 ### 4.4 Stability
 
-| Event | Baseline | Improved |
+| Event | Baseline | Contracts (with or without screenshots) |
 |---|---|---|
-| Valid comparison runs | keep ×2, bookstack, stackoverflow³ | keep ×2, bookstack, stackoverflow³ |
-| Crash before first node | 1: keep r2, HTTP 400 `PROTOCOL_ERROR` in DB preparation after 135 s | 0 |
-| Nodes failing ARC's own tests (TDD exhausted) | 3 (bookstack) | 0 |
-| Gateway-wide resets (12:13, 12:21 UTC) | 1 lost round in each concurrent run | same; fixed afterwards by change 6 |
-| Quota / billing exhaustion | pilot stopped mid-node (429) | v1 traceback (429), fixed by change 5; 402 handled by change 8 |
+| `keep` score range | 9–13 (n = 3) | 12–12 (n = 3); with screenshots 13–13 (n = 2) |
+| Nodes that failed ARC's own tests | 3 (bookstack) | 4: one each in keep r2, prestashop, bookstack, bookstack v2 |
+| Crash before the first node | 1 (keep r2, first attempt: HTTP 400 `PROTOCOL_ERROR` after 135 s) | 0 |
+| Quota or billing exhaustion | pilot stopped mid-node (429) | v1 traceback (429), fixed by change 5; 402 handled by change 8 |
 
-³ Excluding the runs cut off when the key's balance ran out (HTTP 402, 16:45 UTC, total spend
-$48.50): `keep` r3, `prestashop` r1 and `ctrip` r1 for both variants. The `keep` r3 apps were
-interrupted inside the last node and score 2/14 (baseline) and 8/14 (improved), because the
-half-applied edits broke features that had passed. They measure the interruption, not the variant.
-Before change 8, ARC kept scheduling nodes after the 402 and recorded each one as failed (210
-failed calls in one run).
+An early version of the variant (v1, §1) scored 0/14 on `keep` and is excluded from the comparison.
+Runs cut off when the key's balance ran out (HTTP 402, 2026-12-09 16:45 UTC) are excluded: `keep` r3,
+`prestashop` r1 and `ctrip` r1 of both variants. The `keep` r3 apps score 2/14 (baseline) and 8/14 (improved)
+because half-applied edits broke features that had passed, so they measure the interruption. Before change 8,
+ARC kept scheduling nodes after the 402 and recorded each as failed (210 failed calls in one run).
+All runs on 2026-12-15 finished without a crash or gateway error.
 
-**Variation.** On keep, the hidden score ranges 9–10 for baseline and 13–13 for improved (n = 2).
-The other apps have n = 1, so their differences (+7 and +2 tests) are single observations.
+### 4.5 When contracts are wrong
+
+ARC treats a contract as binding, so a wrong one does damage. Two extraction errors explained most failures in
+two runs:
+
+| App | Contract extracted | Consequence |
+|---|---|---|
+| bookstack | `link "Books" within "homepage"` | Navigation appeared on the homepage only; 8 tests on other pages failed. The requirement says it is available "throughout" |
+| ctrip | `button "two days from today"` | Calendar days were labelled with relative wording instead of dates; at least 17 tests stopped at the calendar |
+
+Contracts v2 (change 9) forbids both patterns in general terms. On four apps the bad entries disappeared and
+correct ones such as `Undo` within `Note deleted` stayed. Re-running bookstack gave 7/19 instead of 5/19, and the
+navigation failures were gone. `ctrip` was not re-run (about $8).
+
+**This is not independent evidence.** The errors were found by studying hidden-test failures on the same apps,
+so the 7/19 is reported separately and is not in the summary.
 
 ## 5. Online competitions (pending)
 
-The bundle `experiments/bundles/arc-improved.zip` is built at commit `90a8778`, with config
-`MODEL=deepseek-v4-pro`, `VISUAL_MODEL=kimi-k3`, `ARC_OPENAI_API_MODE=chat_completions`. It
-follows the platform contract (`PLATFORM_NOTES.md`). A local dry run of the runner
-(`simulate_platform.sh`, at commit `907c810`) confirmed EVOLUTION mode, use of the injected `OPENAI_*`
-variables only, and the model pin.
-Submission to "ARC-Bench: Web Application" and "ARC-Bench Beta" needs the account owner;
-links and scores are pending.
+The submission bundle (`build_bundle.sh`) is commit `6d7f8a6`: contracts v2, `MODEL=deepseek-v4-pro`,
+`ARC_OPENAI_API_MODE=chat_completions`, `ARC_VISUAL_ANALYSIS=0`. A local dry run of the platform's start
+conditions (`simulate_platform.sh`) reached database preparation without errors and was then stopped.
 
-## 6. Failure analysis and limitations
+Both competitions bill the submitter's own key. An overall score requires a valid run of every task (about 337
+requirement modules per competition), which exceeds the available credit, so single tasks are submitted, starting
+with `keep`. Links and scores: **pending**.
 
-* **Tests demand structure that the text does not.** keep `REQ-4.1 label filter`: the chooser is
-  built as a group, which the test helper rejects. stackoverflow: a single page `h1`. Fixing these
-  would mean reading the hidden tests, so they are deliberately not targeted. They bound what any
-  text-driven method can reach.
-* **bookstack editing flows** (pages, chapters, dashboard) fail for both variants. The cause was
-  not analysed in depth (time and budget).
-* **Cost.** The full improved variant spends 24–47 % more, almost entirely on screenshot analysis.
-  The contracts-only ablation keeps 12/14 on keep at baseline cost. It is the better
-  cost/benefit configuration, but it rests on one run.
-* **Few repeats.** n = 2 on keep and n = 1 elsewhere; the budget ran out (§4.4). Three apps have
-  no comparison yet.
-* **Unverified price.** The kimi-k3 price comes from secondary sources and affects only the
-  improved variant's vision cost.
-* **Debugging pitfall.** An early evaluation copied a workspace under a dot-directory. Express
-  `sendFile` then returns 404 for every client route, which looked like an app bug. The harness
-  now refuses such paths, as documented in the README.
+## 6. Limitations
 
-## 7. Reproduction and pending work
+* **Few repeats.** Only `keep` has repeats. Its baseline ranged from 9 to 13, so a difference of a few tests on a
+  single run, such as stackoverflow (+2), bookstack (+2) or even ctrip (+5), could be chance. The prestashop
+  gap (+13) is much larger than that spread, but is still one run per variant.
+* **Shared steps amplify differences.** Many scenarios begin with the same step, so one missing heading can decide
+  16 tests. Scores move in jumps and tests are not independent.
+* **Screenshots may matter.** The screenshot variant scored higher on keep (13 vs 12) and bookstack (10 vs 5). It was
+  not run on prestashop or ctrip, so contracts-only is the cheaper configuration, not the one shown to score best.
+* **Unstated or inconsistent requirements.** A single page `h1` (stackoverflow) and the label chooser's structure
+  (keep) are not in the text. The bookstack text uses both "Book list" and "Books list"; the v2 app chose one, and
+  its remaining list tests appear to look for the other. We did not add rules for these, since that would mean
+  copying the tests.
+* **Coverage.** `12306` has no comparison, stackoverflow has no contracts-only run, and ctrip was not re-run with v2.
+* **Unverified price.** The kimi-k3 price comes from secondary sources. It affects only the screenshot variant.
 
-`experiments/README.md` lists the setup, commands, layout and cost method. Raw run records
-(`*.meta.json`, `*.log`, `.arc/model_usage.jsonl`, `*.eval/summary.json`) are kept outside the
-repository because they contain generated apps. Credentials live only in an untracked env file.
+**Debugging notes.** Two evaluation faults looked like app bugs. Express `sendFile` returns 404 under a
+dot-directory, so the evaluator refuses such paths. A port already in use made a working app score 0/28 on a
+re-score, so the evaluator now moves to the next free port.
 
-Pending, blocked on API credit or account access:
+## 7. Reproduction
 
-* repeats and the contracts-only configuration on all apps;
-* prestashop, ctrip and 12306 pairs;
-* both competition submissions.
+`experiments/README.md` lists the setup, commands, layout and cost method; `run_queue.py` with `jobs_final.json`
+and `jobs_v2.json` reproduces the 2026-12-15 runs. `results.csv` holds tokens, cost, time and score for every run,
+including excluded ones. Generated apps and raw logs are kept outside the repository. Credentials live only in
+an untracked env file.
+
+| Runs | Commit |
+|---|---|
+| All baselines | `efe522b` |
+| keep, bookstack, stackoverflow + screenshots | `907c810` |
+| keep contracts r1 | `b65c4cd` |
+| keep contracts r2, r3; prestashop; ctrip | `1c969c8` |
+| bookstack contracts | `8ecc86c` (same `src/` as `1c969c8`) |
+| bookstack contracts v2; competition bundle | `6d7f8a6` |

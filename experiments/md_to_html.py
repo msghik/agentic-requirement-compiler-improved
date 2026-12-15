@@ -25,6 +25,7 @@ li { margin: 1pt 0; }
 
 src, dst = Path(sys.argv[1]), Path(sys.argv[2])
 body = markdown.markdown(src.read_text(encoding="utf-8"), extensions=["tables", "fenced_code", "sane_lists"])
-dst.write_text(f"<!doctype html><html><head><meta charset='utf-8'><style>{CSS}</style></head>"
+dst.write_text(f"<!doctype html><html><head><meta charset='utf-8'><style>
+h1,h2,h3{break-after:avoid;page-break-after:avoid} tr{break-inside:avoid}{CSS}</style></head>"
                f"<body>{body}</body></html>", encoding="utf-8")
 print(dst)
