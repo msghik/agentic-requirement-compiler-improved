@@ -23,7 +23,7 @@ from typing import Any, Awaitable, Callable
 from core.files import read_json_file, write_json_file
 
 LogCallback = Callable[..., Awaitable[None] | None]
-PROMPT_VERSION = "interaction-contracts-v1"
+PROMPT_VERSION = "interaction-contracts-v2"
 ROLES = {
     "button", "link", "menuitem", "menuitemcheckbox", "menuitemradio", "tab", "checkbox", "radio", "switch",
     "textbox", "searchbox", "combobox", "listbox", "option", "spinbutton", "slider",
@@ -40,6 +40,9 @@ must find. Return JSON only: {"nodes":[{"req_id":"...","interactions":[{"id":"..
 Rules:
 - accessible_name is the exact wording used in the requirement (keep case and punctuation, no quotes).
   Use {title} for a per-item dynamic name such as a record title, never an example value.
+  Wording that describes WHICH item to use rather than quoting its label (a relative date, "the first
+  result", "the selected seat") is not a name: use a placeholder for the real value, e.g. {full date}
+  for a calendar day, {record title} for a row.
 - role is a WAI-ARIA role. Something the user is told to use, click, press, choose, open, select or
   activate is an action: button (or link when it navigates to a destination/page, menuitem when chosen
   from an opened menu, tab when it is a tab). A screenshot showing an action as an input does not make it
@@ -47,6 +50,9 @@ Rules:
   switch; headings/sections are heading or region; notifications/messages are status (alert for errors).
 - within names the containing region/dialog/menu/notification when the text places the control inside one
   (e.g. an Undo action "within" a "Note deleted" notification -> within: "Note deleted"); else "".
+  A page, screen or route is NOT a container: never write "homepage" or "login page" as within. Entries
+  available across the application (global navigation, header, account menu) belong to the banner or
+  navigation the text names, else "", even when a scenario happens to use them from one page.
 - states lists required observable states using ARIA terms only when the text requires them
   (expanded, collapsed, selected, current, pressed, checked, disabled).
 - evidence quotes the short phrase that justifies the entry.
@@ -83,6 +89,11 @@ def _node_brief(node: dict[str, Any]) -> dict[str, Any]:
     return {"req_id": node.get("id"), "name": node.get("name", ""), "description": description, "scenarios": scenarios}
 
 
+_PAGE_SCOPE = re.compile(r"^(?:the\s+)?(?:[\w-]+\s+){0,3}(?:home\s?page|page|screen|site|website|application|app)$", re.I)
+_RELATIVE_NAME = re.compile(r"\b(?:\d+|one|two|three|four|five|six|seven|ten)\s+(?:days?|weeks?|months?)\s+"
+                            r"(?:from|after|before|ago|later)\b", re.I)
+
+
 def _sanitize(items: Any) -> list[dict[str, Any]]:
     result: list[dict[str, Any]] = []
     seen: set[str] = set()
@@ -91,7 +102,8 @@ def _sanitize(items: Any) -> list[dict[str, Any]]:
             continue
         role = str(item.get("role") or "").strip().lower()
         name = str(item.get("accessible_name") or "").strip().strip('"\'')
-        if role not in ROLES or not name:
+        # A relative description ("two days from today") is test data, not a label.
+        if role not in ROLES or not name or _RELATIVE_NAME.search(name):
             continue
         base = re.sub(r"[^a-z0-9]+", "-", str(item.get("id") or f"{role}-{name}").lower()).strip("-") or role
         ident, suffix = base, 2
@@ -100,7 +112,7 @@ def _sanitize(items: Any) -> list[dict[str, Any]]:
         seen.add(ident)
         entry: dict[str, Any] = {"id": ident, "role": role, "accessible_name": name, "source": "derived-from-prose"}
         within = str(item.get("within") or "").strip()
-        if within:
+        if within and not _PAGE_SCOPE.match(within):  # a page is not an ARIA container
             entry["within"] = within
         states = [str(s).strip().lower() for s in item.get("states") or [] if str(s).strip()]
         if states:
