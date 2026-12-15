@@ -61,6 +61,9 @@ python3 collect.py > ../../arc-experiments/results.tsv
   paths and every client-side route returns 404.
 * `collect.py` aggregates every run: wall time, model calls, input / cached / output tokens
   (from `.arc/model_usage.jsonl`), nodes passed / exhausted, hidden-test pass rate and cost.
+* `run_queue.py jobs_final.json --cap 45` runs and evaluates a job list under a spend cap, starting
+  jobs only where they fit into DeepSeek's off-peak hours. `ARC_VISUAL_ANALYSIS=0` in a job's `env`
+  selects the contracts-only configuration (run ids `novis-*`).
 * `watch_runs.sh` prints node results, finished runs and quota errors while runs are in flight.
 
 ## Cost accounting
@@ -74,7 +77,7 @@ picks the rate per call from its UTC timestamp.
 ## Platform bundle (arc-bench.com)
 
 ```bash
-./build_bundle.sh .. bundles/arc-improved.zip deepseek-v4-pro kimi-k3
+./build_bundle.sh .. bundles/arc-improved.zip deepseek-v4-pro kimi-k3 0   # 0 = contracts-only
 ./simulate_platform.sh bundles/arc-improved.zip keep /tmp/platform-sim   # local dry run of the runner contract
 ```
 

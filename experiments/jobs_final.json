@@ -1,0 +1,12 @@
+[
+ {"variant":"baseline","app":"ctrip","run":"r2","est_usd":8.5,"est_hours":10},
+ {"variant":"improved","app":"ctrip","run":"novis-r1","est_usd":8.5,"est_hours":10,"env":{"ARC_VISUAL_ANALYSIS":"0"}},
+ {"variant":"baseline","app":"prestashop","run":"r2","est_usd":4.6,"est_hours":6.5},
+ {"variant":"improved","app":"prestashop","run":"novis-r1","est_usd":4.6,"est_hours":6.5,"env":{"ARC_VISUAL_ANALYSIS":"0"}},
+ {"variant":"improved","app":"keep","run":"novis-r2","est_usd":1.3,"est_hours":3,"env":{"ARC_VISUAL_ANALYSIS":"0"}},
+ {"variant":"improved","app":"keep","run":"novis-r3","est_usd":1.3,"est_hours":3,"env":{"ARC_VISUAL_ANALYSIS":"0"}},
+ {"variant":"baseline","app":"keep","run":"r4","est_usd":1.4,"est_hours":3},
+ {"variant":"improved","app":"bookstack","run":"novis-r1","est_usd":4.4,"est_hours":6.5,"env":{"ARC_VISUAL_ANALYSIS":"0"}},
+ {"variant":"baseline","app":"bookstack","run":"r2","est_usd":4.4,"est_hours":6.5},
+ {"variant":"improved","app":"stackoverflow","run":"novis-r1","est_usd":4.8,"est_hours":6.5,"env":{"ARC_VISUAL_ANALYSIS":"0"}}
+]
