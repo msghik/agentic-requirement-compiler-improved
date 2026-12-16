@@ -2,14 +2,57 @@
   "_note": "USD per 1M tokens. input = cache-miss input; cached = cache-hit input. provider prompt_tokens include cached tokens; collect.py bills (input-cached)*input + cached*cached + output*output.",
   "deepseek-v4-pro": {
     "source": "https://api-docs.deepseek.com/quick_start/pricing (fetched 2026-12-09; column order verified from Model Details header: deepseek-flash, deepseek-v4-pro)",
-    "offpeak": {"input": 0.66, "cached": 0.022, "output": 1.98},
-    "peak": {"input": 1.32, "cached": 0.044, "output": 3.96},
-    "peak_hours_utc": [[1, 4], [6, 10]],
+    "offpeak": {
+      "input": 0.66,
+      "cached": 0.022,
+      "output": 1.98
+    },
+    "peak": {
+      "input": 1.32,
+      "cached": 0.044,
+      "output": 3.96
+    },
+    "peak_hours_utc": [
+      [
+        1,
+        4
+      ],
+      [
+        6,
+        10
+      ]
+    ],
     "peak_weekdays_only": true,
     "peak_rule": "Peak 01:00-04:00 and 06:00-10:00 UTC Mon-Fri excluding Chinese public holidays; off-peak = half of peak"
   },
   "kimi-k3": {
     "source": "UNVERIFIED: official table at https://platform.kimi.ai/docs/pricing/chat.md renders client-side (empty in fetched markdown, 2026-12-09). Values from secondary sources (cloudzero.com/blog/kimi-api-pricing, thepricer.org). Cache-write charges not modelled.",
-    "input": 3.0, "cached": 0.30, "output": 15.0
+    "input": 3.0,
+    "cached": 0.3,
+    "output": 15.0
+  },
+  "deepseek-flash": {
+    "source": "https://api-docs.deepseek.com/quick_start/pricing (fetched 2026-12-16)",
+    "offpeak": {
+      "input": 0.15,
+      "cached": 0.003,
+      "output": 0.6
+    },
+    "peak": {
+      "input": 0.3,
+      "cached": 0.006,
+      "output": 1.2
+    },
+    "peak_hours_utc": [
+      [
+        1,
+        4
+      ],
+      [
+        6,
+        10
+      ]
+    ],
+    "peak_weekdays_only": true
   }
 }

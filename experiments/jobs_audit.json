@@ -1,0 +1,50 @@
+[
+ {
+  "variant": "improved",
+  "app": "keep",
+  "run": "flash-audit-r1",
+  "est_usd": 0.5,
+  "est_hours": 1.5,
+  "env": {
+   "MODEL": "deepseek-flash",
+   "VISUAL_MODEL": "deepseek-flash",
+   "ARC_VISUAL_ANALYSIS": "0"
+  }
+ },
+ {
+  "variant": "improved",
+  "app": "keep",
+  "run": "flash-audit-r2",
+  "est_usd": 0.5,
+  "est_hours": 1.5,
+  "env": {
+   "MODEL": "deepseek-flash",
+   "VISUAL_MODEL": "deepseek-flash",
+   "ARC_VISUAL_ANALYSIS": "0"
+  }
+ },
+ {
+  "variant": "improved",
+  "app": "keep",
+  "run": "flash-audit-vis-r1",
+  "est_usd": 0.5,
+  "est_hours": 1.5,
+  "env": {
+   "MODEL": "deepseek-flash",
+   "VISUAL_MODEL": "deepseek-flash",
+   "ARC_VISUAL_ANALYSIS": "1"
+  }
+ },
+ {
+  "variant": "improved",
+  "app": "keep",
+  "run": "flash-audit-r3",
+  "est_usd": 0.5,
+  "est_hours": 1.5,
+  "env": {
+   "MODEL": "deepseek-flash",
+   "VISUAL_MODEL": "deepseek-flash",
+   "ARC_VISUAL_ANALYSIS": "0"
+  }
+ }
+]

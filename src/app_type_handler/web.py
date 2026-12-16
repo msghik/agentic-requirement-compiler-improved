@@ -92,6 +92,15 @@ async def _execute_web_test_command(
     except Exception as exc:
         return f"Execution failed: {str(exc)}"
 
+def _structure_audit_env() -> dict[str, str]:
+    """Preload the accessibility-structure audit into Playwright (ARC_STRUCTURE_AUDIT=0 disables it)."""
+    hook = Path(__file__).resolve().parent / "web_audit" / "hook.cjs"
+    if os.environ.get("ARC_STRUCTURE_AUDIT", "1").strip() == "0" or not hook.is_file():
+        return {}
+    options = f'{os.environ.get("NODE_OPTIONS", "")} --require "{hook.as_posix()}"'
+    return {"NODE_OPTIONS": options.strip()}
+
+
 def _extract_exit_code(command_output: str) -> int | None:
     for line in (command_output or "").splitlines():
         stripped = line.strip()
@@ -1325,7 +1334,7 @@ class WebAppType(AppTypeHandler):
                 playwright_command,
                 cwd=execution["working_directory"],
                 timeout=120.0,
-                extra_env=e2e_runtime_env,
+                extra_env={**e2e_runtime_env, **_structure_audit_env()},
             )
             playwright_exit_code = _extract_exit_code(playwright_result)
             if playwright_exit_code is None:

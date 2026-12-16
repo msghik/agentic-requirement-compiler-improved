@@ -66,7 +66,7 @@ def _ensure_dotenv_loaded() -> None:
 # read from this file: the platform injects OPENAI_BASE_URL/OPENAI_API_KEY.
 _SUBMISSION_KEYS = {"MODEL", "VISUAL_MODEL", "ARC_OPENAI_API_MODE", "ARC_VISUAL_MAX_TOKENS",
                     "ARC_VISUAL_CONCURRENCY", "ARC_DERIVE_INTERACTIONS", "ARC_AGENT_MAX_STEPS",
-                    "ARC_VISUAL_ANALYSIS"}
+                    "ARC_VISUAL_ANALYSIS", "ARC_STRUCTURE_AUDIT", "ARC_OPENAI_REASONING_EFFORT"}
 
 
 def _apply_submission_config() -> None:
