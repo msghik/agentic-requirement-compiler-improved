@@ -690,6 +690,8 @@ async def ask_for_edits(model: str | object, system: str, task: dict[str, Any],
                 {"role": "system", "content":
                  "Repair only the JSON syntax of the supplied tool-call response. "
                  "Return the complete corrected JSON array without Markdown or prose. "
+                 'Every element is a flat object: {"tool": "<tool name>", "<parameter>": <value>, ...}, '
+                 "with parameters directly beside tool. "
                  "Preserve all tool calls, their order, parameters, file paths, test registrations "
                  "and source code exactly in meaning. Correct only serialization, delimiters, "
                  "escaping or surrounding prose/fences. Do not regenerate tests or code, "

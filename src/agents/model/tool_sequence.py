@@ -133,16 +133,103 @@ def _strip_reasoning_wrapper(text: str) -> str:
     return fence.group(1).strip() if fence else stripped
 
 
+_DSML = r"(?:[｜|]\s*DSML\s*[｜|]\s*)?"
+_DSML_INVOKE = re.compile(rf'<{_DSML}invoke\s+name="([^"]+)"\s*>(.*?)</{_DSML}invoke\s*>', re.S)
+_DSML_PARAM = re.compile(rf'<{_DSML}parameter\s+name="([^"]+)"([^>]*)>(.*?)</{_DSML}parameter\s*>', re.S)
+
+
+def _native_calls(text: str) -> list[dict[str, Any]] | None:
+    """Read DeepSeek's native tool markup (DSML), which some models emit instead of the JSON array.
+
+    Returns None unless the whole block is well formed, so truncated output is still rejected.
+    """
+    body = text.rsplit("</think>", 1)[-1].strip()
+    marker = re.search(r"<[｜|]\s*DSML\s*[｜|]\s*(?:calls|tool_calls|function_calls|invoke)\b", body)
+    if marker and not body.startswith(("[", "{")):
+        body = body[marker.start():]  # prose before native markup
+    if not re.match(rf"<{_DSML}(?:calls|tool_calls|function_calls|invoke)\b", body):
+        return _json_stream(body)
+    invokes = _DSML_INVOKE.findall(body)
+    outside = _DSML_INVOKE.sub("", body)
+    if not invokes or re.search(rf"<{_DSML}invoke", outside):
+        return _json_stream(body)
+    calls = []
+    for name, content in invokes:
+        call: dict[str, Any] = {"tool": name}
+        if _DSML_PARAM.sub("", content).strip():
+            return None
+        for key, attributes, value in _DSML_PARAM.findall(content):
+            if 'string="false"' in attributes:
+                try:
+                    value = json.loads(value)
+                except json.JSONDecodeError:
+                    return None
+            call[key] = value
+        calls.append(call)
+    return calls
+
+
+_STRAY_TAGS = re.compile(rf"^(?:\s*<{_DSML}(?:calls|tool_calls|function_calls)\s*>)+|"
+                         rf"(?:\s*</{_DSML}(?:parameter|invoke|calls|tool_calls|function_calls)\s*>)+\s*$")
+
+
+def _json_stream(text: str) -> list[Any] | None:
+    """Read JSON calls surrounded by stray protocol tags, or several arrays/objects in a row."""
+    body = _STRAY_TAGS.sub("", text).strip()
+    decoder, calls, position = json.JSONDecoder(), [], 0
+    while position < len(body):
+        try:
+            value, position = decoder.raw_decode(body, position)
+        except json.JSONDecodeError:
+            return None
+        if not isinstance(value, (list, dict)):
+            return None
+        calls.extend(value if isinstance(value, list) else [value])
+        while position < len(body) and body[position] in " \t\r\n,":
+            position += 1
+    return calls or None
+
+
+def _normalize_calls(sequence: Any) -> Any:
+    """Accept equivalent call envelopes: {name, arguments|parameters|input}, OpenAI style and one bare call."""
+    if isinstance(sequence, dict):
+        wrapper = next((sequence[key] for key in ("tool_calls", "calls", "tools")
+                        if len(sequence) == 1 and isinstance(sequence.get(key), list)), None)
+        sequence = wrapper if wrapper is not None else [sequence]
+    if not isinstance(sequence, list):
+        return sequence
+    calls = []
+    for call in sequence:
+        if isinstance(call, dict) and isinstance(call.get("function"), dict):
+            call = call["function"]
+        if isinstance(call, dict):
+            label = next((key for key in ("tool", "name", "tool_name") if isinstance(call.get(key), str)), None)
+            envelope = next((key for key in ("arguments", "parameters", "params", "input") if key in call), None)
+            if label and envelope and not set(call) - {label, envelope, "id", "type"}:
+                params = call[envelope]
+                if isinstance(params, str):
+                    try:
+                        params = json.loads(params)
+                    except json.JSONDecodeError:
+                        pass
+                if isinstance(params, dict) and "tool" not in params:
+                    call = {"tool": call[label], **params}
+        calls.append(call)
+    return calls
+
+
 def parse_tool_sequence(text: str, schema: dict[str, Any]) -> dict[str, Any]:
     """Reject prose/wrappers and unknown parameters before internal validation."""
     try:
         try:
             sequence = json.loads(text)
         except json.JSONDecodeError:
-            cleaned = _strip_reasoning_wrapper(text)
-            if cleaned == text:
-                raise
-            sequence = json.loads(cleaned)
+            sequence = _native_calls(text)
+            if sequence is None:
+                cleaned = _strip_reasoning_wrapper(text)
+                if cleaned == text:
+                    raise
+                sequence = json.loads(cleaned)
     except json.JSONDecodeError as exc:
         start, end = max(0, exc.pos - 120), min(len(text), exc.pos + 120)
         snippet = json.dumps(text[start:end], ensure_ascii=False)
@@ -154,6 +241,7 @@ def parse_tool_sequence(text: str, schema: dict[str, Any]) -> dict[str, Any]:
         ) from exc
     except TypeError as exc:
         raise ValueError("Tool-call response must be JSON text") from exc
+    sequence = _normalize_calls(sequence)
     if not isinstance(sequence, list):
         raise ValueError("Expected a tool-call array, not an object")
     tools = tool_contract(schema)["tools"]
