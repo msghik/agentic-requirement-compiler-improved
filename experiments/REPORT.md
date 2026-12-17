@@ -5,8 +5,8 @@
 Code: https://github.com/msghik/agentic-requirement-compiler-improved, branch `arc-improved`
 (commits per run are in §4; the unmodified baseline is branch `baseline`, commit `efe522b`).
 Base versions: ARC `efe522b` (code-philia/agentic-requirement-compiler), arc-bench-lite `0413e34`.
-Status of this document: 2026-12-15. Local experiments are complete except `12306`; online competition scores
-are **pending** (§5).
+Status of this document: 2026-12-17. Local experiments are complete except `12306`. One competition score is in;
+the Beta run and a second Web Application run are **pending** (§5).
 
 ## Summary
 
@@ -21,6 +21,9 @@ Same model, same test settings, four apps with a direct comparison (106 hidden t
 More than half of the gain (13 of 21 tests) comes from one app, `prestashop`. On `keep`, the only app with
 repeats, the gain is small (10.7 to 12 of 14); the clearer effect there is lower variance. Apart from `keep`,
 each figure is one run per variant.
+
+A later round (§4.6) made ARC work with a model that costs about a quarter as much: on `keep`, `deepseek-flash`
+reached 13 and 12 of 14 for about $0.58 per run, where the original ARC scored 8 with the same model for $0.55.
 
 ## 1. Problem and hypothesis
 
@@ -63,8 +66,11 @@ needs no knowledge of the hidden tests: the extractor sees only the requirement 
 | 8 | Billing stop: on HTTP 402 or 429 `insufficient_quota`/`balance`, stop after the current task with the queue resumable, rather than failing every remaining node | `agents/model/retries.py`, `core/workflow.py` | stability |
 | 9 | **Contracts v2** (after the main comparison, §4.5): pages and screens are not containers; a relative description ("two days from today") is not an accessible name. Enforced in the prompt and in the sanitiser | `core/interaction_contracts.py` | pass rate |
 | 10 | Platform packaging: `submission_config.json` pins model names, because the platform injects only base URL and key | `main.py`, `experiments/build_bundle.sh` | generalisation |
+| 11 | **Native tool-call formats.** Read DeepSeek's own tool markup (DSML) and equivalent JSON envelopes (`name`/`arguments`, several arrays in a row, stray closing tags). Truncated output is still rejected | `agents/model/tool_sequence.py`, `agents/runtime/plain_codegen.py` | pass rate, cost |
+| 12 | **Structure audit.** A preloaded hook adds an accessibility check to every Playwright test ARC generates: 21 axe-core 4.14.1 rules plus three of ours (a control inside a control, one name on two nested containers, one record split over two elements). Violations fail the test with the element named. `ARC_STRUCTURE_AUDIT=0` disables it | `app_type_handler/web_audit/`, `app_type_handler/web.py` | pass rate |
+| 13 | Prompt rules that match the audit, and: never save view state (current page, open sidebar) on the server | `agents/context/prompts/common.py` | pass rate |
 
-Changes 6–8 were found during the evaluation itself (§4.4) and landed after the first improved runs. Each run's commit is recorded in `<run>.meta.json`.
+Changes 11–13 came last and are evaluated separately (§4.6). Changes 6–8 were found during the evaluation itself (§4.4) and landed after the first improved runs. Each run's commit is recorded in `<run>.meta.json`.
 
 ## 3. Experimental setup
 
@@ -161,7 +167,8 @@ kept per run in `.arc/model_usage.jsonl`.
   change is $0.23 (stackoverflow + screenshots: $6.92), so the comparisons hold.
 * **Cost per hidden test passed** (baseline → contracts): keep $0.13 → $0.12, bookstack $1.48 → $0.82,
   prestashop $2.28 → $0.39, ctrip $0.64 → $0.46.
-* **Total spend:** about $48.50 up to 2026-12-09, including excluded runs, and about $40 on 2026-12-15.
+* **Total spend:** about $48.50 up to 2026-12-09, including excluded runs, about $40 on 2026-12-15, and about $14 on
+  2026-12-16: $5.70 for the local flash runs and ¥60.76 (about $8.60) for the first competition run.
 
 ### 4.3 Time
 
@@ -210,15 +217,56 @@ navigation failures were gone. `ctrip` was not re-run (about $8).
 **This is not independent evidence.** The errors were found by studying hidden-test failures on the same apps,
 so the 7/19 is reported separately and is not in the summary.
 
-## 5. Online competitions (pending)
+### 4.6 A cheaper model (`deepseek-flash`)
 
-The submission bundle (`build_bundle.sh`) is commit `6d7f8a6`: contracts v2, `MODEL=deepseek-v4-pro`,
-`ARC_OPENAI_API_MODE=chat_completions`, `ARC_VISUAL_ANALYSIS=0`. A local dry run of the platform's start
-conditions (`simulate_platform.sh`) reached database preparation without errors and was then stopped.
+The competition score depends on cost (§5), so we tested `deepseek-flash`. Off-peak it costs $0.15 / 0.003 / 0.60
+per 1M input / cached / output tokens, double at peak (same source, fetched 2026-12-16). It also reads images, so it
+replaces kimi-k3 for screenshots. All runs are `keep` (14 hidden tests):
 
-Both competitions bill the submitter's own key. An overall score requires a valid run of every task (about 337
-requirement modules per competition), which exceeds the available credit, so single tasks are submitted, starting
-with `keep`. Links and scores: **pending**.
+| Variant | Without screenshots | With screenshots | Cost per run |
+|---|---|---|---|
+| Original ARC | 8 | – | $0.55 |
+| Contracts v2 | 11, 4 | 5 | $0.43–0.51 |
+| + structure audit (12) and its prompt rules | 10, 6, 7 | 13 | $0.39–0.53 |
+| + native formats (11) and view-state rule (13) | 10 | **13, 12** | $0.46–0.63 |
+
+Tracing the low scores showed three causes, none of them weak code:
+
+* **Rejected replies.** ARC rejected 115 of 370 design, test and TDD replies (25–43 % per run) in the seven
+  flash runs made before change 11, mostly because they used DeepSeek's native markup. For `deepseek-v4-pro` the rate was 2–5 % in the three
+  runs checked. After three failed attempts ARC abandons the node: the run that scored 6 lost four nodes this way. The
+  new parser accepts all but 4 of the 370, and no node was abandoned in the last three runs.
+* **Broken structure.** One app declared the sidebar twice; another split each note over two nested elements. Each
+  fault failed most of the tests in its run. Run on finished apps, the audit flags both and passes the two `v4-pro`
+  apps we checked (12 and 13 of 14).
+* **Saved view state.** One app stored the last page on the server, so new visitors started in Trash.
+
+**How far this goes.** It is one app with one to three runs per row, and the original ARC has a single flash run.
+The changes were made after studying hidden-test failures on this same app, and two of our three audit rules come
+directly from those failures. The competition runs, which use larger test suites, are the better check.
+
+## 5. Online competitions
+
+Both competitions bill the submitter's own key. An overall score needs a valid run of every task in one submission
+(about 337 requirement modules per competition), which exceeds the available credit. We therefore submit the `keep`
+task ("Personal Notes") and report its task score.
+
+| Competition | Bundle | Tests | Pass rate | Cost | Time | Task score | Overall |
+|---|---|---|---|---|---|---|---|
+| Web Application, run 1 | `6d7f8a6`, `deepseek-v4-pro`, no screenshots | 26 / 33 | 78.8 % | ¥60.76 | 229 min | 55.35 | 2.55 (26 / 715) |
+| Web Application, run 2 | `f26f35c`, `deepseek-flash` + screenshots | pending | | | | | |
+| Beta | `f26f35c`, `deepseek-flash` + screenshots | pending | | | | | |
+
+Run links: **pending**. The overall figure counts the seven tasks that were not run as zero.
+
+**How the score works.** The site expects ¥0.40 per passed test. Above that, the pass rate is divided by
+(cost / expected)^0.2; below it, by (cost / expected)^0.1, which is a bonus. Run 1 cost ¥60.76 against ¥10.40, so
+78.8 / 5.84^0.2 = 55.35, which matches the site. The run fell in DeepSeek's peak hours, which doubled its price. On
+2026-12-16 it ranked 54th of 70 on the `keep` task leaderboard, where the median entry passed 29 of 33 tests. This
+result is why the next bundle uses the cheaper model.
+
+Both bundles were first dry-run under the platform's start conditions (`simulate_platform.sh`). The second completed
+two leaf nodes with the audit active and was then stopped.
 
 ## 6. Limitations
 
@@ -230,9 +278,10 @@ with `keep`. Links and scores: **pending**.
 * **Screenshots may matter.** The screenshot variant scored higher on keep (13 vs 12) and bookstack (10 vs 5). It was
   not run on prestashop or ctrip, so contracts-only is the cheaper configuration, not the one shown to score best.
 * **Unstated or inconsistent requirements.** A single page `h1` (stackoverflow) and the label chooser's structure
-  (keep) are not in the text. The bookstack text uses both "Book list" and "Books list"; the v2 app chose one, and
-  its remaining list tests appear to look for the other. We did not add rules for these, since that would mean
-  copying the tests.
+  (keep) are not in the text. The audit of change 12 does require a page `h1`, as a standard axe-core rule; it
+  was added after we knew of the stackoverflow failure, and stackoverflow was not re-run. The bookstack text uses both "Book list" and "Books list"; the v2 app chose one, and
+  its remaining list tests appear to look for the other. We added no rule for the label chooser or the list
+  name, since that would mean copying the tests.
 * **Coverage.** `12306` has no comparison, stackoverflow has no contracts-only run, and ctrip was not re-run with v2.
 * **Unverified price.** The kimi-k3 price comes from secondary sources. It affects only the screenshot variant.
 
@@ -243,7 +292,7 @@ re-score, so the evaluator now moves to the next free port.
 ## 7. Reproduction
 
 `experiments/README.md` lists the setup, commands, layout and cost method; `run_queue.py` with `jobs_final.json`
-and `jobs_v2.json` reproduces the 2026-12-15 runs. `results.csv` holds tokens, cost, time and score for every run,
+and `jobs_v2.json` reproduces the 2026-12-15 runs, and the other `jobs_*.json` files the 2026-12-16 runs. `results.csv` holds tokens, cost, time and score for every run,
 including excluded ones. Generated apps and raw logs are kept outside the repository. Credentials live only in
 an untracked env file.
 
@@ -254,4 +303,7 @@ an untracked env file.
 | keep contracts r1 | `b65c4cd` |
 | keep contracts r2, r3; prestashop; ctrip | `1c969c8` |
 | bookstack contracts | `8ecc86c` (same `src/` as `1c969c8`) |
-| bookstack contracts v2; competition bundle | `6d7f8a6` |
+| bookstack contracts v2; competition bundle 1 | `6d7f8a6` |
+| keep flash, contracts v2 | `5322063` (same `src/` as `6d7f8a6`) |
+| keep flash + audit | `a21a39b` |
+| keep flash, final; competition bundle 2 | `f26f35c` |
