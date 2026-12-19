@@ -5,8 +5,8 @@
 Code: https://github.com/msghik/agentic-requirement-compiler-improved, branch `arc-improved`
 (commits per run are in §4; the unmodified baseline is branch `baseline`, commit `efe522b`).
 Base versions: ARC `efe522b` (code-philia/agentic-requirement-compiler), arc-bench-lite `0413e34`.
-Status of this document: 2026-12-17. Local experiments are complete except `12306`. One competition score is in;
-the Beta run and a second Web Application run are **pending** (§5).
+Status of this document: 2026-12-19. Local experiments are complete except `12306`. Web Application: overall
+score 9.13 (6 of 8 tasks, cut short when the credit ran out). Beta: 0 of 33, cause found, re-run pending credit (§5).
 
 ## Summary
 
@@ -247,26 +247,42 @@ directly from those failures. The competition runs, which use larger test suites
 
 ## 5. Online competitions
 
-Both competitions bill the submitter's own key. An overall score needs a valid run of every task in one submission
-(about 337 requirement modules per competition), which exceeds the available credit. We therefore submit the `keep`
-task ("Personal Notes") and report its task score.
+Both competitions bill the submitter's own key, and an overall score counts every task that was not run as zero.
 
-| Competition | Bundle | Tests | Pass rate | Cost | Time | Task score | Overall |
-|---|---|---|---|---|---|---|---|
-| Web Application, run 1 | `6d7f8a6`, `deepseek-v4-pro`, no screenshots | 26 / 33 | 78.8 % | ¥60.76 | 229 min | 55.35 | 2.55 (26 / 715) |
-| Web Application, run 2 | `f26f35c`, `deepseek-flash` + screenshots | pending | | | | | |
-| Beta | `f26f35c`, `deepseek-flash` + screenshots | pending | | | | | |
+| Competition, submission | Bundle | Tasks run | Tests passed | Cost | Overall score |
+|---|---|---|---|---|---|
+| Web Application, 2 | `6d7f8a6`, `deepseek-v4-pro`, no screenshots | `keep` only | 26 / 715 | ¥60.76 | 2.55 |
+| Beta, 3 | `f26f35c`, `deepseek-flash` + screenshots | `keep` only | 0 / 33 | ¥22.98 | 0.00 |
+| Web Application, 4 | `400868b`, `deepseek-flash` + screenshots | 6 of 8, cut short | 81 / 715 (11.3 %) | ¥95.24 | **9.13** |
 
-Run links: **pending**. The overall figure counts the seven tasks that were not run as zero.
+Task results of Web Application submission 4. Every run stopped after about 85 minutes, when the API credit ran out;
+the apps were scored as they stood. Spreadsheet Workspace and Stack Overflow never started.
+
+| Task | Tests | Features | Cost | Task score |
+|---|---|---|---|---|
+| Personal Notes (`keep`) | 45.5 % (15 / 33) | 37.5 % | ¥11.02 | 40.25 |
+| BookStack | 31.4 % | 37.5 % | ¥13.78 | 25.01 |
+| Ctrip | 14.5 % | 9.3 % | ¥20.14 | 12.26 |
+| PrestaShop | 14.0 % | 10.9 % | ¥17.48 | 10.78 |
+| Railway Booking (12306) | 10.6 % | 6.5 % | ¥15.51 | 8.74 |
+| GitHub | 6.0 % | 2.1 % | ¥17.32 | 4.04 |
+
+Run links: **pending**.
 
 **How the score works.** The site expects ¥0.40 per passed test. Above that, the pass rate is divided by
-(cost / expected)^0.2; below it, by (cost / expected)^0.1, which is a bonus. Run 1 cost ¥60.76 against ¥10.40, so
-78.8 / 5.84^0.2 = 55.35, which matches the site. The run fell in DeepSeek's peak hours, which doubled its price. On
-2026-12-16 it ranked 54th of 70 on the `keep` task leaderboard, where the median entry passed 29 of 33 tests. This
-result is why the next bundle uses the cheaper model.
+(cost / expected)^0.2; below it, by (cost / expected)^0.1, which is a bonus. Submission 2 cost ¥60.76 against ¥10.40,
+so 78.8 / 5.84^0.2 = 55.35, which matches the site; it fell in DeepSeek's peak hours, which doubled its price. On
+2026-12-16 it ranked 54th of 70 on the `keep` task leaderboard, where the median entry passed 29 of 33 tests. The
+task leaderboard keeps the best run per task, so 55.35 remains our `keep` result; submission 4 is our best overall.
 
-Both bundles were first dry-run under the platform's start conditions (`simulate_platform.sh`). The second completed
-two leaf nodes with the audit active and was then stopped.
+**Why Beta scored zero.** The build log shows all 16 leaf nodes passing their own tests and the app starting
+normally. Every hidden test then timed out (10.0 s) in its first step, which waits for one visible button named
+"Take a note". The Beta reference image draws that control as a text field with the placeholder "Take a note...",
+and with screenshots enabled the agent most likely built a field instead of a button (we could not inspect the
+app itself). Commit `400868b` adds a general rule, with generic examples: the requirement text decides a control's
+role and name, a reference image only its appearance. Submission 4 used this rule and passed 15 of 33 Personal Notes tests in
+the Web Application competition, but a Beta re-run was not possible before the credit ran out. Each node runs only its own E2E test,
+so a later node can also break an earlier page unnoticed; re-running earlier E2E tests is the natural next fix.
 
 ## 6. Limitations
 
