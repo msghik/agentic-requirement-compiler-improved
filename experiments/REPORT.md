@@ -269,7 +269,10 @@ the apps were scored as they stood. Spreadsheet Workspace and Stack Overflow nev
 | Railway Booking (12306) | 10.6 % | 6.5 % | ¥15.51 | 8.74 |
 | GitHub | 6.0 % | 2.1 % | ¥17.32 | 4.04 |
 
-Run links: **pending**.
+Run links: Beta submission 5 (Personal Notes): https://arc-bench.com/runs/e68f11203590 ·
+Web Application submission 4: https://arc-bench.com/runs/4f69a0f4cfe2 (each task has its own run page; the other
+task runs are listed under the same submission). Web Application submission 2 was submitted on 2026-12-16 (run link
+not recorded).
 
 **How the score works.** The site expects ¥0.40 per passed test. Above that, the pass rate is divided by
 (cost / expected)^0.2; below it, by (cost / expected)^0.1, which is a bonus. Submission 2 cost ¥60.76 against ¥10.40,
