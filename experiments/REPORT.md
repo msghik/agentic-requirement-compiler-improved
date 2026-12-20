@@ -5,7 +5,7 @@
 Code: https://github.com/msghik/agentic-requirement-compiler-improved, branch `arc-improved`
 (commits per run are in §4; the unmodified baseline is branch `baseline`, commit `efe522b`).
 Base versions: ARC `efe522b` (code-philia/agentic-requirement-compiler), arc-bench-lite `0413e34`.
-Status of this document: 2026-12-19. Local experiments are complete except `12306`. Web Application: overall
+Status of this document: 2026-12-20. Local experiments are complete except `12306`. Web Application: overall
 score 9.13 (6 of 8 tasks, cut short when the credit ran out). Beta: Personal Notes task score 66.77 (31 of 41
 tests), after fixing the cause of an earlier 0 (§5).
 
@@ -331,3 +331,4 @@ an untracked env file.
 | keep flash, contracts v2 | `5322063` (same `src/` as `6d7f8a6`) |
 | keep flash + audit | `a21a39b` |
 | keep flash, final; competition bundle 2 | `f26f35c` |
+| Role/name rule; competition bundle 4 (Web Application 4, Beta 5) | `400868b` |
