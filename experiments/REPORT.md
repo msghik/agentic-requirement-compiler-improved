@@ -6,7 +6,8 @@ Code: https://github.com/msghik/agentic-requirement-compiler-improved, branch `a
 (commits per run are in §4; the unmodified baseline is branch `baseline`, commit `efe522b`).
 Base versions: ARC `efe522b` (code-philia/agentic-requirement-compiler), arc-bench-lite `0413e34`.
 Status of this document: 2026-12-19. Local experiments are complete except `12306`. Web Application: overall
-score 9.13 (6 of 8 tasks, cut short when the credit ran out). Beta: 0 of 33, cause found, re-run pending credit (§5).
+score 9.13 (6 of 8 tasks, cut short when the credit ran out). Beta: 31 of 33 Personal Notes tests after fixing
+the cause of an earlier 0 of 33 (§5).
 
 ## Summary
 
@@ -254,6 +255,7 @@ Both competitions bill the submitter's own key, and an overall score counts ever
 | Web Application, 2 | `6d7f8a6`, `deepseek-v4-pro`, no screenshots | `keep` only | 26 / 715 | ¥60.76 | 2.55 |
 | Beta, 3 | `f26f35c`, `deepseek-flash` + screenshots | `keep` only | 0 / 33 | ¥22.98 | 0.00 |
 | Web Application, 4 | `400868b`, `deepseek-flash` + screenshots | 6 of 8, cut short | 81 / 715 (11.3 %) | ¥95.24 | **9.13** |
+| Beta, re-run | `400868b`, `deepseek-flash` + screenshots | `keep` only | **31 / 33 (93.9 %)** | pending | pending |
 
 Task results of Web Application submission 4. Every run stopped after about 85 minutes, when the API credit ran out;
 the apps were scored as they stood. Spreadsheet Workspace and Stack Overflow never started.
@@ -280,8 +282,9 @@ normally. Every hidden test then timed out (10.0 s) in its first step, which wai
 "Take a note". The Beta reference image draws that control as a text field with the placeholder "Take a note...",
 and with screenshots enabled the agent most likely built a field instead of a button (we could not inspect the
 app itself). Commit `400868b` adds a general rule, with generic examples: the requirement text decides a control's
-role and name, a reference image only its appearance. Submission 4 used this rule and passed 15 of 33 Personal Notes tests in
-the Web Application competition, but a Beta re-run was not possible before the credit ran out. Each node runs only its own E2E test,
+role and name, a reference image only its appearance. With this rule, the Beta re-run (same model, same
+screenshots, run after the organisers added CNY 60) passed 31 of 33 tests; the first step now takes about one second.
+The two failures are both in REQ-2.5 (Trash after reload, and deleted notes shown separately). Each node runs only its own E2E test,
 so a later node can also break an earlier page unnoticed; re-running earlier E2E tests is the natural next fix.
 
 ## 6. Limitations
